@@ -1,3 +1,7 @@
+import base64
+import glob
+import os
+
 import streamlit as st
 import requests
 
@@ -6,109 +10,238 @@ import requests
 # =========================================================
 st.set_page_config(
     page_title="STAY IN THE WORD",
-    page_icon="🙏",
     layout="centered",
     initial_sidebar_state="collapsed",
 )
 
+ASSETS_DIR = os.path.join(os.path.dirname(__file__), "assets")
+FONT_PATH = os.path.join(ASSETS_DIR, "Moralana_DEMO.otf")
+BACKGROUNDS_DIR = os.path.join(ASSETS_DIR, "backgrounds")
+
+
+# =========================================================
+# HELPERS: EMBED FONT + BACKGROUND PHOTOS AS BASE64
+# (Streamlit can't serve local files directly, so we
+# inline them as data URIs inside the page's CSS.)
+# =========================================================
+@st.cache_data
+def load_font_base64(path: str) -> str | None:
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            return base64.b64encode(f.read()).decode("utf-8")
+    return None
+
+
+@st.cache_data
+def load_background_images(folder: str) -> list[str]:
+    """Reads every jpg/jpeg/png in the folder and returns base64 data URIs."""
+    images = []
+    if os.path.isdir(folder):
+        paths = sorted(
+            glob.glob(os.path.join(folder, "*.jpg"))
+            + glob.glob(os.path.join(folder, "*.jpeg"))
+            + glob.glob(os.path.join(folder, "*.png"))
+        )
+        for p in paths:
+            ext = "jpeg" if p.lower().endswith((".jpg", ".jpeg")) else "png"
+            with open(p, "rb") as f:
+                encoded = base64.b64encode(f.read()).decode("utf-8")
+            images.append(f"data:image/{ext};base64,{encoded}")
+    return images
+
+
+font_b64 = load_font_base64(FONT_PATH)
+bg_images = load_background_images(BACKGROUNDS_DIR)
+
+# Build the @font-face rule only if the font file was found
+font_face_css = ""
+heading_font_family = "'Georgia', serif"  # graceful fallback if font is missing
+if font_b64:
+    font_face_css = f"""
+    @font-face {{
+        font-family: 'Moralana';
+        src: url(data:font/opentype;base64,{font_b64}) format('opentype');
+        font-weight: normal;
+        font-style: normal;
+        font-display: swap;
+    }}
+    """
+    heading_font_family = "'Moralana', 'Georgia', serif"
+
+# Build the cross-fading background layer only if photos were found.
+# Each photo gets its own full-screen <div>, and a CSS keyframe animation
+# staggers their opacity so they fade in, hold, then fade out into the next.
+background_css = ""
+background_html = ""
+if bg_images:
+    n = len(bg_images)
+    cycle_seconds = 8 * n  # 8s per photo: adjust to taste
+    fade_fraction = 100 / n
+
+    keyframes = []
+    layers_html = []
+    for i, img in enumerate(bg_images):
+        start = i * fade_fraction
+        peak_in = start + fade_fraction * 0.15
+        peak_out = start + fade_fraction * 0.75
+        end = start + fade_fraction
+        keyframes.append(f"""
+        @keyframes bgFade{i} {{
+            0% {{ opacity: 0; }}
+            {peak_in:.2f}% {{ opacity: 1; }}
+            {peak_out:.2f}% {{ opacity: 1; }}
+            {end:.2f}% {{ opacity: 0; }}
+            100% {{ opacity: 0; }}
+        }}
+        """)
+        layers_html.append(
+            f'<div class="bg-photo" style="background-image:url({img}); '
+            f'animation: bgFade{i} {cycle_seconds}s ease-in-out infinite;"></div>'
+        )
+
+    background_css = f"""
+    .bg-container {{
+        position: fixed;
+        top: 0; left: 0;
+        width: 100vw; height: 100vh;
+        z-index: -2;
+        overflow: hidden;
+    }}
+    .bg-photo {{
+        position: absolute;
+        top: 0; left: 0;
+        width: 100%; height: 100%;
+        background-size: cover;
+        background-position: center;
+        opacity: 0;
+    }}
+    .bg-overlay {{
+        position: fixed;
+        top: 0; left: 0;
+        width: 100vw; height: 100vh;
+        z-index: -1;
+        background: rgba(10, 10, 14, 0.72); /* darken photos so text stays readable */
+    }}
+    {''.join(keyframes)}
+    """
+    background_html = f'<div class="bg-container">{"".join(layers_html)}</div><div class="bg-overlay"></div>'
+
 # Custom responsive CSS optimized for touchscreens and variable display widths
 st.markdown(
-    """
+    f"""
     <style>
+    {font_face_css}
+    {background_css}
+
     /* Global layout constraints for phone viewport widths */
-    .stApp { 
-        background-color: #0f0f11 !important; 
-        color: #f3f4f6 !important; 
-    }
-    
+    .stApp {{
+        background-color: {"transparent" if bg_images else "#0f0f11"} !important;
+        color: #f3f4f6 !important;
+    }}
+
     /* Input box sizing optimized for thumbs */
-    input { 
-        background-color: #1e1e24 !important; 
-        color: #f3f4f6 !important; 
-        border: 1px solid #3a3a44 !important; 
-        border-radius: 12px !important; 
+    input {{
+        background-color: rgba(30, 30, 36, 0.85) !important;
+        color: #f3f4f6 !important;
+        border: 1px solid #3a3a44 !important;
+        border-radius: 12px !important;
         padding: 12px !important;
         font-size: 16px !important; /* Prevents iOS auto-zoom behavior on focus */
-    }
-    .stTextInput label { color: #a0a0ab !important; }
-    
+    }}
+    .stTextInput label {{ color: #d8d3c4 !important; }}
+
     /* Mobilized Touch-Friendly Accordion Cards */
-    details.verse-card {
-        background-color: #1e1e24;
+    details.verse-card {{
+        background-color: rgba(30, 30, 36, 0.82);
+        backdrop-filter: blur(6px);
         padding: 16px;
         border-radius: 12px;
-        border-left: 5px solid #7a5af8;
+        border-left: 5px solid #c9a227;
         margin-bottom: 14px;
-        box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+        box-shadow: 0 4px 12px rgba(0,0,0,0.35);
         cursor: pointer;
-        -webkit-tap-highlight-color: transparent; /* Removes blue tap flash on mobile browsers */
-    }
-    
-    /* Larger click/tap target sizes for mobile accessibility */
-    summary {
+        -webkit-tap-highlight-color: transparent;
+    }}
+
+    summary {{
         list-style: none;
         outline: none;
         padding: 4px 0;
-    }
-    summary::-webkit-details-marker {
+    }}
+    summary::-webkit-details-marker {{
         display: none;
-    }
-    
-    .verse-ref {
-        color: #4285f4;
+    }}
+
+    .verse-ref {{
+        font-family: {heading_font_family};
+        color: #d8b34a;
         font-weight: bold;
-        font-size: 1.1rem;
-        margin-bottom: 6px;
+        font-size: 1.25rem;
         letter-spacing: 0.5px;
-    }
-    .verse-text {
+        margin-bottom: 6px;
+    }}
+    .verse-text {{
         color: #f3f4f6;
         font-style: italic;
         line-height: 1.5;
         font-size: 1rem;
         margin-bottom: 6px;
-    }
-    .click-hint {
-        color: #9b51e0;
+    }}
+    .click-hint {{
+        color: #b9a3e3;
         font-weight: 500;
         font-size: 0.85rem;
         margin-top: 8px;
-    }
-    
+    }}
+
     /* Scrollable Box for Chapter Reading on Small Screens */
-    .chapter-box {
+    .chapter-box {{
         margin-top: 15px;
         padding-top: 15px;
         border-top: 1px dashed #3a3a44;
-        color: #b0b0bc;
+        color: #cfcfd8;
         font-size: 0.95rem;
         line-height: 1.6;
         font-style: normal;
-        max-height: 250px; /* Reduced box height slightly to fit inside mobile panels */
+        max-height: 250px;
         overflow-y: auto;
-    }
-    .chapter-title {
-        color: #e9a117;
+    }}
+    .chapter-title {{
+        font-family: {heading_font_family};
+        color: #e9c25e;
         font-weight: bold;
         margin-bottom: 12px;
-    }
+    }}
     </style>
+    {background_html}
     """,
     unsafe_allow_html=True
 )
 
-# Responsive Title Elements
+# Responsive Title Elements — refined, professional palette
+# (deep gold -> soft ivory, evoking parchment/candlelight rather than a tech gradient)
 st.markdown(
-    """
+    f"""
     <div style='text-align: center; padding-top: 10px; margin-bottom: 20px;'>
-        <h1 style='background: linear-gradient(45deg, #4285f4, #9b51e0, #e9a117); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-size: 2.2rem; font-weight: bold; margin: 0;'>
-            🙏 STAY IN THE WORD
+        <h1 style='font-family: {heading_font_family}; background: linear-gradient(45deg, #d8b34a, #f2ead6);
+                   -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+                   font-size: 2.4rem; font-weight: normal; margin: 0; letter-spacing: 1px;'>
+             Stay in the Word
         </h1>
-        <p style='color: #70707a; margin-top: 5px; font-size: 0.95rem; letter-spacing: 1px;'>A Biblical Guide</p>
+        <p style='color: #cfc7ae; margin-top: 6px; font-size: 0.95rem; letter-spacing: 2px; text-transform: uppercase;'>
+            A Biblical Guide
+        </p>
     </div>
-    """, 
+    """,
     unsafe_allow_html=True
 )
+
+if not bg_images:
+    st.caption(
+        "💡 Add your own calming photos (nature, sky, church, candles, etc.) as .jpg or .png "
+        "files inside the `assets/backgrounds` folder next to this script — they'll automatically "
+        "fade in and out behind the app."
+    )
 
 # =========================================================
 # HELPER FUNCTION: FETCH FULL CHAPTER VIA API (KJV)
@@ -119,13 +252,13 @@ def fetch_chapter_text(api_ref):
         parts = api_ref.rsplit(" ", 1)
         book = parts[0]
         chap_num = parts[1].split(":")[0]
-        
+
         url = f"https://bible-api.com/{book}+{chap_num}?translation=kjv"
         response = requests.get(url, timeout=5)
         if response.status_code == 200:
             data = response.json()
             verses_list = data.get("verses", [])
-            
+
             formatted_text = ""
             for v in verses_list:
                 formatted_text += f"<b>{v['verse']}</b> {v['text']}<br>"
@@ -241,12 +374,12 @@ if user_input:
             break
 
     if matched_verses:
-        st.success(f"🙏 Scripture for when you feel **{detected_emotion}**:")
-        
+        st.success(f" Scripture for when you feel **{detected_emotion}**:")
+
         for verse in matched_verses:
             with st.spinner("Loading chapter text..."):
                 full_chapter_text = fetch_chapter_text(verse['ref'])
-            
+
             st.markdown(
                 f"""
                 <details class="verse-card">
