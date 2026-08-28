@@ -10,6 +10,7 @@ import requests
 # =========================================================
 st.set_page_config(
     page_title="STAY IN THE WORD",
+    page_icon="🙏",
     layout="centered",
     initial_sidebar_state="collapsed",
 )
@@ -226,7 +227,7 @@ st.markdown(
         <h1 style='font-family: {heading_font_family}; background: linear-gradient(45deg, #d8b34a, #f2ead6);
                    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
                    font-size: 2.4rem; font-weight: normal; margin: 0; letter-spacing: 1px;'>
-             Stay in the Word
+            🙏 Stay in the Word
         </h1>
         <p style='color: #cfc7ae; margin-top: 6px; font-size: 0.95rem; letter-spacing: 2px; text-transform: uppercase;'>
             A Biblical Guide
@@ -374,7 +375,7 @@ if user_input:
             break
 
     if matched_verses:
-        st.success(f" Scripture for when you feel **{detected_emotion}**:")
+        st.success(f"🙏 Scripture for when you feel **{detected_emotion}**:")
 
         for verse in matched_verses:
             with st.spinner("Loading chapter text..."):
